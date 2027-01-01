@@ -1,0 +1,6 @@
+{
+  "name": "MarkLedger",
+  "description": "Handwritten exam OCR, automated rubric-based grading, batch script processing, student analytics, and Excel reporting with role-based access for faculty, exam teams, and administrators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

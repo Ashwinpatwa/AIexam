@@ -1,0 +1,26 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Scanned handwritten exam scripts: verified staff only, PDF/image up to 25 MB
+    match /scans/{examId}/{scriptId}/{fileName} {
+      allow read: if request.auth != null &&
+        request.auth.token.email_verified == true &&
+        firestore.exists(/databases/ai-studio-d59e0685-75ed-4e5c-8d75-b3208e29612f/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/ai-studio-d59e0685-75ed-4e5c-8d75-b3208e29612f/documents/users/$(request.auth.uid)).data.role in ['admin', 'exam_team', 'faculty'];
+
+      allow write: if request.auth != null &&
+        request.auth.token.email_verified == true &&
+        firestore.exists(/databases/ai-studio-d59e0685-75ed-4e5c-8d75-b3208e29612f/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/ai-studio-d59e0685-75ed-4e5c-8d75-b3208e29612f/documents/users/$(request.auth.uid)).data.role in ['admin', 'exam_team', 'faculty'] &&
+        request.resource.size < 25 * 1024 * 1024 &&
+        (request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType.matches('image/(png|jpeg|webp)'));
+    }
+  }
+}

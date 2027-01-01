@@ -1,0 +1,252 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Staff member profile with role-based access control. Students never log in.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["admin", "exam_team", "faculty", "pending"] },
+        "requestedRole": { "type": "string", "enum": ["faculty", "exam_team", "none"] },
+        "department": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "role", "requestedRole", "department", "createdAt", "updatedAt"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "An examination event linking a question paper, answer key rubric, faculty assignment scope, batch jobs, and student scripts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "department": { "type": "string", "maxLength": 120 },
+        "term": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "examDate": { "type": "string", "maxLength": 32 },
+        "totalMarks": { "type": "number" },
+        "passingMarks": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "ready", "grading", "in_review", "finalized"] },
+        "questionPaperFileName": { "type": "string", "maxLength": 200 },
+        "answerKeyFileName": { "type": "string", "maxLength": 200 },
+        "questionsCount": { "type": "number" },
+        "scriptsCount": { "type": "number" },
+        "gradedCount": { "type": "number" },
+        "approvedCount": { "type": "number" },
+        "averageScore": { "type": "number" },
+        "instructions": { "type": "string", "maxLength": 2000 },
+        "assignedFacultyEmails": {
+          "type": "array",
+          "description": "Up to 25 lowercased emails of faculty assigned to view and grade this exam."
+        },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "title", "courseCode", "department", "term", "examDate",
+        "totalMarks", "passingMarks", "status",
+        "questionPaperFileName", "answerKeyFileName",
+        "questionsCount", "scriptsCount", "gradedCount", "approvedCount",
+        "averageScore", "instructions",
+        "createdBy", "createdByName", "createdAt", "updatedAt"
+      ]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Structured question and faculty answer key rubric extracted or authored for an exam.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "orderIndex": { "type": "number" },
+        "questionType": { "type": "string", "enum": ["subjective", "mcq", "case_study"] },
+        "choiceGroup": { "type": "string", "maxLength": 24 },
+        "choiceType": { "type": "string", "enum": ["compulsory", "or", "and"] },
+        "prompt": { "type": "string", "maxLength": 2500 },
+        "caseContext": { "type": "string", "maxLength": 4000 },
+        "mcqOptions": { "type": "array", "description": "Up to 10 MCQ option strings." },
+        "correctOption": { "type": "string", "maxLength": 40 },
+        "negativeMarks": { "type": "number" },
+        "maxMarks": { "type": "number" },
+        "topic": { "type": "string", "maxLength": 120 },
+        "modelAnswer": { "type": "string", "maxLength": 5000 },
+        "rubricCriteria": { "type": "array", "description": "Up to 12 rubric breakdown items." },
+        "keywords": { "type": "array", "description": "Up to 20 grading keywords." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "examId", "questionNumber", "orderIndex", "questionType", "choiceGroup", "choiceType",
+        "prompt", "caseContext", "mcqOptions", "correctOption", "negativeMarks",
+        "maxMarks", "topic", "modelAnswer", "rubricCriteria", "keywords", "updatedAt"
+      ]
+    },
+    "StudentScript": {
+      "title": "StudentScript",
+      "description": "Scanned handwritten exam script with optional Firebase Storage path, OCR text, question-wise marks, step evaluations, Magic Ink annotations, and portal lookup metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "rollNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "section": { "type": "string", "maxLength": 40 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "storageMimeType": { "type": "string", "maxLength": 80 },
+        "portalPin": { "type": "string", "maxLength": 16 },
+        "portalLookupKey": { "type": "string", "maxLength": 128 },
+        "pageCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["queued", "processing", "graded", "needs_review", "approved", "error"] },
+        "totalAwarded": { "type": "number" },
+        "maxMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "gradeBand": { "type": "string", "maxLength": 16 },
+        "ocrConfidence": { "type": "number" },
+        "rawOcrText": { "type": "string", "maxLength": 25000 },
+        "overallFeedback": { "type": "string", "maxLength": 3000 },
+        "strengths": { "type": "array" },
+        "areasToImprove": { "type": "array" },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "questionAssessments": {
+          "type": "array",
+          "description": "Up to 100 question-wise assessments including optional stepEvaluations and Magic Ink annotations."
+        },
+        "uploadedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "examId", "studentName", "rollNumber", "section",
+        "fileName", "pageCount", "status", "totalAwarded", "maxMarks",
+        "percentage", "gradeBand", "ocrConfidence", "rawOcrText",
+        "overallFeedback", "strengths", "areasToImprove", "errorMessage",
+        "questionAssessments", "uploadedBy", "reviewedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "BatchJob": {
+      "title": "BatchJob",
+      "description": "Batch processing job record for scanned PDF evaluation runs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "totalFiles": { "type": "number" },
+        "processedCount": { "type": "number" },
+        "failedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["running", "completed", "completed_with_errors", "cancelled"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "examId", "label", "totalFiles", "processedCount", "failedCount", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "QuestionBankItem": {
+      "title": "QuestionBankItem",
+      "description": "Reusable question and rubric template shared across terms by staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "courseTag": { "type": "string", "maxLength": 40 },
+        "questionType": { "type": "string", "enum": ["subjective", "mcq", "case_study"] },
+        "prompt": { "type": "string", "maxLength": 2500 },
+        "caseContext": { "type": "string", "maxLength": 4000 },
+        "mcqOptions": { "type": "array" },
+        "correctOption": { "type": "string", "maxLength": 40 },
+        "negativeMarks": { "type": "number" },
+        "maxMarks": { "type": "number" },
+        "topic": { "type": "string", "maxLength": 120 },
+        "modelAnswer": { "type": "string", "maxLength": 5000 },
+        "rubricCriteria": { "type": "array" },
+        "keywords": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "title", "courseTag", "questionType", "prompt", "caseContext",
+        "mcqOptions", "correctOption", "negativeMarks", "maxMarks", "topic",
+        "modelAnswer", "rubricCriteria", "keywords", "createdBy", "createdByName",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PortalResult": {
+      "title": "PortalResult",
+      "description": "Tokenized read-only approved student scorecard keyed by SHA-256 hash of courseCode:enrollmentNo:PIN.",
+      "type": "object",
+      "properties": {
+        "lookupKey": { "type": "string", "maxLength": 128, "pattern": "^[a-f0-9]+$" },
+        "examId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scriptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examTitle": { "type": "string", "maxLength": 160 },
+        "courseCode": { "type": "string", "maxLength": 32 },
+        "term": { "type": "string", "maxLength": 60 },
+        "examDate": { "type": "string", "maxLength": 32 },
+        "passingMarks": { "type": "number" },
+        "studentName": { "type": "string", "maxLength": 160 },
+        "enrollmentNo": { "type": "string", "maxLength": 60 },
+        "section": { "type": "string", "maxLength": 40 },
+        "totalAwarded": { "type": "number" },
+        "maxMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "gradeBand": { "type": "string", "maxLength": 16 },
+        "passed": { "type": "boolean" },
+        "overallFeedback": { "type": "string", "maxLength": 3000 },
+        "strengths": { "type": "array" },
+        "areasToImprove": { "type": "array" },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "questionSummaries": { "type": "array" },
+        "publishedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "lookupKey", "examId", "scriptId", "examTitle", "courseCode", "term",
+        "examDate", "passingMarks", "studentName", "enrollmentNo", "section",
+        "totalAwarded", "maxMarks", "percentage", "gradeBand", "passed",
+        "overallFeedback", "strengths", "areasToImprove", "reviewedBy",
+        "questionSummaries", "publishedBy", "publishedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Staff user accounts and RBAC roles (admin, exam_team, faculty, pending)."
+    },
+    "/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Examinations with faculty-to-paper assignment scoping."
+    },
+    "/exams/{examId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Question paper items and faculty answer key rubrics."
+    },
+    "/exams/{examId}/scripts/{scriptId}": {
+      "schema": { "$ref": "#/entities/StudentScript" },
+      "description": "Scanned handwritten student scripts with Storage pointer, OCR text, step evaluations, Magic Ink annotations, and portal lookup metadata."
+    },
+    "/exams/{examId}/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/BatchJob" },
+      "description": "Batch OCR and grading job history for an exam."
+    },
+    "/questionBank/{itemId}": {
+      "schema": { "$ref": "#/entities/QuestionBankItem" },
+      "description": "Reusable question and rubric template bank shared across terms."
+    },
+    "/portalResults/{lookupKey}": {
+      "schema": { "$ref": "#/entities/PortalResult" },
+      "description": "Tokenized read-only approved scorecards looked up exclusively by exact SHA-256 key (courseCode:enrollmentNo:PIN)."
+    }
+  }
+}

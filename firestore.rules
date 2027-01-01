@@ -1,0 +1,627 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLookupKey(key) {
+      return key is string && key.size() == 64 && key.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'ashwinpatwa@gmail.com';
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerifiedUser() && userDocExists() && getUserRole() == 'admin');
+    }
+
+    function isStaff() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        userDocExists() &&
+        getUserRole() in ['admin', 'exam_team', 'faculty']
+      );
+    }
+
+    function isFaculty() {
+      return isVerifiedUser() && userDocExists() && getUserRole() == 'faculty';
+    }
+
+    function isFacultyOrAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        userDocExists() &&
+        getUserRole() in ['admin', 'faculty']
+      );
+    }
+
+    function isExamTeamOrAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        userDocExists() &&
+        getUserRole() in ['admin', 'exam_team']
+      );
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNumberBounded(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || (val[0] is string && val[0].size() <= 500));
+    }
+
+    function isAssignedFacultyOnDoc(examData) {
+      return isFaculty() && (
+        examData.createdBy == request.auth.uid ||
+        (('assignedFacultyEmails' in examData) &&
+          examData.assignedFacultyEmails is list &&
+          request.auth.token.email in examData.assignedFacultyEmails)
+      );
+    }
+
+    function canAccessExamDoc(examData) {
+      return isExamTeamOrAdmin() || isAssignedFacultyOnDoc(examData);
+    }
+
+    function canAccessExam(examId) {
+      return isExamTeamOrAdmin() || (
+        exists(/databases/$(database)/documents/exams/$(examId)) &&
+        isAssignedFacultyOnDoc(get(/databases/$(database)/documents/exams/$(examId)).data)
+      );
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'photoURL',
+          'role', 'requestedRole', 'department', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL',
+          'role', 'requestedRole', 'department', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isStringBounded(data.displayName, 1, 120) &&
+        isStringBounded(data.email, 3, 160) &&
+        isStringBounded(data.photoURL, 0, 500) &&
+        data.role in ['admin', 'exam_team', 'faculty', 'pending'] &&
+        data.requestedRole in ['faculty', 'exam_team', 'none'] &&
+        isStringBounded(data.department, 0, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExam(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'courseCode', 'department', 'term', 'examDate',
+          'totalMarks', 'passingMarks', 'status',
+          'questionPaperFileName', 'answerKeyFileName',
+          'questionsCount', 'scriptsCount', 'gradedCount', 'approvedCount',
+          'averageScore', 'instructions',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'courseCode', 'department', 'term', 'examDate',
+          'totalMarks', 'passingMarks', 'status',
+          'questionPaperFileName', 'answerKeyFileName',
+          'questionsCount', 'scriptsCount', 'gradedCount', 'approvedCount',
+          'averageScore', 'instructions', 'assignedFacultyEmails',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isStringBounded(data.title, 2, 160) &&
+        isStringBounded(data.courseCode, 1, 32) &&
+        isStringBounded(data.department, 0, 120) &&
+        isStringBounded(data.term, 1, 60) &&
+        isStringBounded(data.examDate, 0, 32) &&
+        isNumberBounded(data.totalMarks, 1, 1000) &&
+        isNumberBounded(data.passingMarks, 0, 1000) &&
+        data.status in ['draft', 'ready', 'grading', 'in_review', 'finalized'] &&
+        isStringBounded(data.questionPaperFileName, 0, 200) &&
+        isStringBounded(data.answerKeyFileName, 0, 200) &&
+        isNumberBounded(data.questionsCount, 0, 100) &&
+        isNumberBounded(data.scriptsCount, 0, 1000) &&
+        isNumberBounded(data.gradedCount, 0, 1000) &&
+        isNumberBounded(data.approvedCount, 0, 1000) &&
+        isNumberBounded(data.averageScore, 0, 1000) &&
+        isStringBounded(data.instructions, 0, 2000) &&
+        (!('assignedFacultyEmails' in data) || isValidStringList(data.assignedFacultyEmails, 25)) &&
+        isValidId(data.createdBy) &&
+        isStringBounded(data.createdByName, 0, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQuestion(data, examId) {
+      return data.keys().hasAll([
+          'id', 'examId', 'questionNumber', 'orderIndex', 'questionType', 'choiceGroup', 'choiceType',
+          'prompt', 'caseContext', 'mcqOptions', 'correctOption', 'negativeMarks',
+          'maxMarks', 'topic', 'modelAnswer', 'rubricCriteria', 'keywords', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'examId', 'questionNumber', 'orderIndex', 'questionType', 'choiceGroup', 'choiceType',
+          'prompt', 'caseContext', 'mcqOptions', 'correctOption', 'negativeMarks',
+          'maxMarks', 'topic', 'modelAnswer', 'rubricCriteria', 'keywords', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.examId) &&
+        data.examId == examId &&
+        isStringBounded(data.questionNumber, 1, 24) &&
+        isNumberBounded(data.orderIndex, 0, 200) &&
+        data.questionType in ['subjective', 'mcq', 'case_study'] &&
+        isStringBounded(data.choiceGroup, 0, 24) &&
+        data.choiceType in ['compulsory', 'or', 'and'] &&
+        isStringBounded(data.prompt, 0, 2500) &&
+        isStringBounded(data.caseContext, 0, 4000) &&
+        isValidStringList(data.mcqOptions, 10) &&
+        isStringBounded(data.correctOption, 0, 40) &&
+        isNumberBounded(data.negativeMarks, 0, 50) &&
+        isNumberBounded(data.maxMarks, 0.25, 200) &&
+        isStringBounded(data.topic, 0, 120) &&
+        isStringBounded(data.modelAnswer, 0, 5000) &&
+        (data.rubricCriteria is list && data.rubricCriteria.size() <= 12 &&
+          (data.rubricCriteria.size() == 0 || data.rubricCriteria[0] is map)) &&
+        isValidStringList(data.keywords, 20) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScript(data, examId) {
+      return data.keys().hasAll([
+          'id', 'examId', 'studentName', 'rollNumber', 'section',
+          'fileName', 'pageCount', 'status', 'totalAwarded', 'maxMarks',
+          'percentage', 'gradeBand', 'ocrConfidence', 'rawOcrText',
+          'overallFeedback', 'strengths', 'areasToImprove', 'errorMessage',
+          'questionAssessments', 'uploadedBy', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'examId', 'studentName', 'rollNumber', 'section',
+          'fileName', 'storagePath', 'storageMimeType', 'portalPin', 'portalLookupKey',
+          'pageCount', 'status', 'totalAwarded', 'maxMarks',
+          'percentage', 'gradeBand', 'ocrConfidence', 'rawOcrText',
+          'overallFeedback', 'strengths', 'areasToImprove', 'errorMessage',
+          'questionAssessments', 'uploadedBy', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.examId) &&
+        data.examId == examId &&
+        isStringBounded(data.studentName, 1, 160) &&
+        isStringBounded(data.rollNumber, 1, 60) &&
+        isStringBounded(data.section, 0, 40) &&
+        isStringBounded(data.fileName, 1, 200) &&
+        (!('storagePath' in data) || isStringBounded(data.storagePath, 0, 400)) &&
+        (!('storageMimeType' in data) || isStringBounded(data.storageMimeType, 0, 80)) &&
+        (!('portalPin' in data) || isStringBounded(data.portalPin, 0, 16)) &&
+        (!('portalLookupKey' in data) || isStringBounded(data.portalLookupKey, 0, 128)) &&
+        isNumberBounded(data.pageCount, 0, 100) &&
+        data.status in ['queued', 'processing', 'graded', 'needs_review', 'approved', 'error'] &&
+        isNumberBounded(data.totalAwarded, 0, 1000) &&
+        isNumberBounded(data.maxMarks, 0, 1000) &&
+        isNumberBounded(data.percentage, 0, 100) &&
+        isStringBounded(data.gradeBand, 0, 16) &&
+        isNumberBounded(data.ocrConfidence, 0, 100) &&
+        isStringBounded(data.rawOcrText, 0, 25000) &&
+        isStringBounded(data.overallFeedback, 0, 3000) &&
+        isValidStringList(data.strengths, 10) &&
+        isValidStringList(data.areasToImprove, 10) &&
+        isStringBounded(data.errorMessage, 0, 500) &&
+        (data.questionAssessments is list && data.questionAssessments.size() <= 100 &&
+          (data.questionAssessments.size() == 0 || data.questionAssessments[0] is map)) &&
+        isValidId(data.uploadedBy) &&
+        isStringBounded(data.reviewedBy, 0, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBatchJob(data, examId) {
+      return data.keys().hasAll([
+          'id', 'examId', 'label', 'totalFiles', 'processedCount',
+          'failedCount', 'status', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'examId', 'label', 'totalFiles', 'processedCount',
+          'failedCount', 'status', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.examId) &&
+        data.examId == examId &&
+        isStringBounded(data.label, 1, 160) &&
+        isNumberBounded(data.totalFiles, 1, 200) &&
+        isNumberBounded(data.processedCount, 0, 200) &&
+        isNumberBounded(data.failedCount, 0, 200) &&
+        data.status in ['running', 'completed', 'completed_with_errors', 'cancelled'] &&
+        isValidId(data.createdBy) &&
+        isStringBounded(data.createdByName, 0, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQuestionBankItem(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'courseTag', 'questionType', 'prompt', 'caseContext',
+          'mcqOptions', 'correctOption', 'negativeMarks', 'maxMarks', 'topic',
+          'modelAnswer', 'rubricCriteria', 'keywords', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'courseTag', 'questionType', 'prompt', 'caseContext',
+          'mcqOptions', 'correctOption', 'negativeMarks', 'maxMarks', 'topic',
+          'modelAnswer', 'rubricCriteria', 'keywords', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isStringBounded(data.title, 2, 120) &&
+        isStringBounded(data.courseTag, 0, 40) &&
+        data.questionType in ['subjective', 'mcq', 'case_study'] &&
+        isStringBounded(data.prompt, 0, 2500) &&
+        isStringBounded(data.caseContext, 0, 4000) &&
+        isValidStringList(data.mcqOptions, 10) &&
+        isStringBounded(data.correctOption, 0, 40) &&
+        isNumberBounded(data.negativeMarks, 0, 50) &&
+        isNumberBounded(data.maxMarks, 0.25, 200) &&
+        isStringBounded(data.topic, 0, 120) &&
+        isStringBounded(data.modelAnswer, 0, 5000) &&
+        (data.rubricCriteria is list && data.rubricCriteria.size() <= 12 &&
+          (data.rubricCriteria.size() == 0 || data.rubricCriteria[0] is map)) &&
+        isValidStringList(data.keywords, 20) &&
+        isValidId(data.createdBy) &&
+        isStringBounded(data.createdByName, 0, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalResult(data, lookupKey) {
+      return data.keys().hasAll([
+          'lookupKey', 'examId', 'scriptId', 'examTitle', 'courseCode', 'term',
+          'examDate', 'passingMarks', 'studentName', 'enrollmentNo', 'section',
+          'totalAwarded', 'maxMarks', 'percentage', 'gradeBand', 'passed',
+          'overallFeedback', 'strengths', 'areasToImprove', 'reviewedBy',
+          'questionSummaries', 'publishedBy', 'publishedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'lookupKey', 'examId', 'scriptId', 'examTitle', 'courseCode', 'term',
+          'examDate', 'passingMarks', 'studentName', 'enrollmentNo', 'section',
+          'totalAwarded', 'maxMarks', 'percentage', 'gradeBand', 'passed',
+          'overallFeedback', 'strengths', 'areasToImprove', 'reviewedBy',
+          'questionSummaries', 'publishedBy', 'publishedAt'
+        ]) &&
+        data.lookupKey == lookupKey &&
+        isValidLookupKey(data.lookupKey) &&
+        isValidId(data.examId) &&
+        isValidId(data.scriptId) &&
+        isStringBounded(data.examTitle, 1, 160) &&
+        isStringBounded(data.courseCode, 1, 32) &&
+        isStringBounded(data.term, 0, 60) &&
+        isStringBounded(data.examDate, 0, 32) &&
+        isNumberBounded(data.passingMarks, 0, 1000) &&
+        isStringBounded(data.studentName, 1, 160) &&
+        isStringBounded(data.enrollmentNo, 1, 60) &&
+        isStringBounded(data.section, 0, 40) &&
+        isNumberBounded(data.totalAwarded, 0, 1000) &&
+        isNumberBounded(data.maxMarks, 0, 1000) &&
+        isNumberBounded(data.percentage, 0, 100) &&
+        isStringBounded(data.gradeBand, 0, 16) &&
+        data.passed is bool &&
+        isStringBounded(data.overallFeedback, 0, 3000) &&
+        isValidStringList(data.strengths, 10) &&
+        isValidStringList(data.areasToImprove, 10) &&
+        isStringBounded(data.reviewedBy, 0, 120) &&
+        (data.questionSummaries is list && data.questionSummaries.size() <= 100 &&
+          (data.questionSummaries.size() == 0 || data.questionSummaries[0] is map)) &&
+        isValidId(data.publishedBy) &&
+        data.publishedAt is timestamp;
+    }
+
+    function examExists(examId) {
+      return exists(/databases/$(database)/documents/exams/$(examId));
+    }
+
+    function examIsNotFinalized(examId) {
+      return get(/databases/$(database)/documents/exams/$(examId)).data.status != 'finalized';
+    }
+
+    // --- /users/{userId} (PII Isolated: owner or admin only) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        request.auth.uid == userId &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isBootstrappedAdmin() && incoming().role == 'admin') ||
+          (!isBootstrappedAdmin() && incoming().role == 'pending')
+        );
+
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'department', 'updatedAt'])) ||
+          (request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'requestedRole', 'department', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // --- /exams/{examId} (Faculty-to-paper assignment scoped) ---
+    match /exams/{examId} {
+      allow get: if isValidId(examId) && canAccessExamDoc(existing());
+      allow list: if isExamTeamOrAdmin() || isAssignedFacultyOnDoc(existing());
+
+      allow create: if isValidId(examId) &&
+        isValidExam(incoming()) &&
+        isStaff() &&
+        incoming().id == examId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().status in ['draft', 'ready'] &&
+        'assignedFacultyEmails' in incoming();
+
+      allow update: if isValidId(examId) &&
+        isValidExam(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Admin full override (including reopening finalized exams & faculty assignment)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'courseCode', 'department', 'term', 'examDate',
+            'totalMarks', 'passingMarks', 'status',
+            'questionPaperFileName', 'answerKeyFileName',
+            'questionsCount', 'scriptsCount', 'gradedCount', 'approvedCount',
+            'averageScore', 'instructions', 'assignedFacultyEmails', 'updatedAt'
+          ])) ||
+          // Non-admin updates strictly while exam is NOT finalized and user has exam access
+          (canAccessExamDoc(existing()) && existing().status != 'finalized' && (
+            // Action: Edit exam metadata & paper/key attachments
+            (incoming().status != 'finalized' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'courseCode', 'department', 'term', 'examDate',
+                'totalMarks', 'passingMarks', 'questionPaperFileName',
+                'answerKeyFileName', 'questionsCount', 'instructions', 'status', 'updatedAt'
+              ])) ||
+            // Action: Exam Team assigns/updates faculty emails on an exam
+            (isExamTeamOrAdmin() && incoming().status != 'finalized' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['assignedFacultyEmails', 'updatedAt'])) ||
+            // Action: Sync script grading metrics
+            (incoming().status != 'finalized' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'scriptsCount', 'gradedCount', 'approvedCount', 'averageScore', 'status', 'updatedAt'
+              ])) ||
+            // Action: Assigned Faculty finalizes exam
+            (isFacultyOrAdmin() && incoming().status == 'finalized' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedCount', 'gradedCount', 'averageScore', 'updatedAt']))
+          ))
+        );
+
+      allow delete: if isValidId(examId) && isAdmin();
+
+      // --- /exams/{examId}/questions/{questionId} ---
+      match /questions/{questionId} {
+        allow get: if isValidId(examId) && isValidId(questionId) && canAccessExam(examId);
+        allow list: if canAccessExam(examId) && existing().examId == examId;
+
+        allow create: if isValidId(examId) &&
+          isValidId(questionId) &&
+          isValidQuestion(incoming(), examId) &&
+          incoming().id == questionId &&
+          incoming().updatedAt == request.time &&
+          examExists(examId) &&
+          (isAdmin() || (canAccessExam(examId) && examIsNotFinalized(examId)));
+
+        allow update: if isValidId(examId) &&
+          isValidId(questionId) &&
+          isValidQuestion(incoming(), examId) &&
+          incoming().id == existing().id &&
+          incoming().examId == existing().examId &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (canAccessExam(examId) && examIsNotFinalized(examId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'questionNumber', 'orderIndex', 'questionType', 'choiceGroup', 'choiceType',
+                'prompt', 'caseContext', 'mcqOptions', 'correctOption', 'negativeMarks',
+                'maxMarks', 'topic', 'modelAnswer', 'rubricCriteria', 'keywords', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if isValidId(examId) && isValidId(questionId) &&
+          (isAdmin() || (isFacultyOrAdmin() && canAccessExam(examId) && examIsNotFinalized(examId)));
+      }
+
+      // --- /exams/{examId}/scripts/{scriptId} ---
+      match /scripts/{scriptId} {
+        allow get: if isValidId(examId) && isValidId(scriptId) && canAccessExam(examId);
+        allow list: if canAccessExam(examId) && existing().examId == examId;
+
+        allow create: if isValidId(examId) &&
+          isValidId(scriptId) &&
+          isValidScript(incoming(), examId) &&
+          incoming().id == scriptId &&
+          incoming().uploadedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          examExists(examId) &&
+          (isAdmin() || (canAccessExam(examId) && examIsNotFinalized(examId)));
+
+        allow update: if isValidId(examId) &&
+          isValidId(scriptId) &&
+          isValidScript(incoming(), examId) &&
+          incoming().id == existing().id &&
+          incoming().examId == existing().examId &&
+          incoming().uploadedBy == existing().uploadedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Admin full correction override (even when exam is finalized)
+            isAdmin() ||
+            // Non-admin updates strictly when parent exam is NOT finalized and user has exam access
+            (canAccessExam(examId) && examIsNotFinalized(examId) && (
+              // Action: Exam team or assigned Faculty runs/updates OCR & grading output or storage path
+              (incoming().status != 'approved' && incoming().diff(existing()).affectedKeys().hasOnly([
+                'studentName', 'rollNumber', 'section', 'pageCount', 'status',
+                'storagePath', 'storageMimeType',
+                'totalAwarded', 'maxMarks', 'percentage', 'gradeBand',
+                'ocrConfidence', 'rawOcrText', 'overallFeedback',
+                'strengths', 'areasToImprove', 'errorMessage',
+                'questionAssessments', 'updatedAt'
+              ])) ||
+              // Action: Assigned Faculty review, marks override, approval, and portal PIN publishing
+              (isFacultyOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+                'studentName', 'rollNumber', 'section', 'status',
+                'portalPin', 'portalLookupKey',
+                'totalAwarded', 'percentage', 'gradeBand',
+                'overallFeedback', 'questionAssessments', 'reviewedBy', 'updatedAt'
+              ]))
+            ))
+          );
+
+        allow delete: if isValidId(examId) && isValidId(scriptId) &&
+          (isAdmin() || (isExamTeamOrAdmin() && examIsNotFinalized(examId)));
+      }
+
+      // --- /exams/{examId}/batches/{batchId} ---
+      match /batches/{batchId} {
+        allow get: if isValidId(examId) && isValidId(batchId) && canAccessExam(examId);
+        allow list: if canAccessExam(examId) && existing().examId == examId;
+
+        allow create: if isValidId(examId) &&
+          isValidId(batchId) &&
+          isValidBatchJob(incoming(), examId) &&
+          canAccessExam(examId) &&
+          examExists(examId) &&
+          incoming().id == batchId &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(examId) &&
+          isValidId(batchId) &&
+          isValidBatchJob(incoming(), examId) &&
+          incoming().id == existing().id &&
+          incoming().examId == existing().examId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || (canAccessExam(examId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'processedCount', 'failedCount', 'status', 'updatedAt'
+          ])));
+
+        allow delete: if isValidId(examId) && isValidId(batchId) && isAdmin();
+      }
+    }
+
+    // --- /questionBank/{itemId} (Reusable Question & Rubric Templates) ---
+    match /questionBank/{itemId} {
+      allow get: if isValidId(itemId) && isStaff();
+      allow list: if isStaff() && existing().questionType in ['subjective', 'mcq', 'case_study'];
+
+      allow create: if isValidId(itemId) &&
+        isValidQuestionBankItem(incoming()) &&
+        isStaff() &&
+        incoming().id == itemId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(itemId) &&
+        isValidQuestionBankItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (isStaff() && existing().createdBy == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'courseTag', 'questionType', 'prompt', 'caseContext',
+            'mcqOptions', 'correctOption', 'negativeMarks', 'maxMarks', 'topic',
+            'modelAnswer', 'rubricCriteria', 'keywords', 'updatedAt'
+          ])));
+
+      allow delete: if isValidId(itemId) &&
+        (isAdmin() || (isStaff() && existing().createdBy == request.auth.uid));
+    }
+
+    // --- /portalResults/{lookupKey} (Tokenized read-only approved scorecards) ---
+    match /portalResults/{lookupKey} {
+      // Exact SHA-256 hash lookup only (no public list / enumeration allowed)
+      allow get: if isValidLookupKey(lookupKey);
+      allow list: if isStaff() && existing().examId is string;
+
+      allow create: if isValidLookupKey(lookupKey) &&
+        isValidPortalResult(incoming(), lookupKey) &&
+        isFacultyOrAdmin() &&
+        canAccessExam(incoming().examId) &&
+        incoming().publishedBy == request.auth.uid &&
+        incoming().publishedAt == request.time;
+
+      allow update: if isValidLookupKey(lookupKey) &&
+        isValidPortalResult(incoming(), lookupKey) &&
+        isFacultyOrAdmin() &&
+        canAccessExam(incoming().examId) &&
+        incoming().publishedBy == request.auth.uid &&
+        incoming().publishedAt == request.time;
+
+      allow delete: if isValidLookupKey(lookupKey) &&
+        isFacultyOrAdmin() &&
+        canAccessExam(existing().examId);
+    }
+  }
+}
