@@ -3,7 +3,6 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -327,7 +326,11 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, model: MODEL_NAME });
+    res.json({
+      ok: true,
+      model: MODEL_NAME,
+      apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY),
+    });
   });
 
   // 1. Parse Question Paper &/or Faculty Answer Key into structured rubric JSON
@@ -1190,24 +1193,39 @@ Rules:
   // Vite dev middleware vs static production serving
   const isProd = process.env.NODE_ENV === "production";
   if (!isProd) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, "dist");
+    const localDist = path.resolve(__dirname, "dist");
+    const cwdDist = path.resolve(process.cwd(), "dist");
+    const distPath = fs.existsSync(localDist) ? localDist : cwdDist;
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
       app.get("*", (_req, res) => {
         res.sendFile(path.join(distPath, "index.html"));
       });
+    } else {
+      console.warn(`Production build directory not found at ${distPath}`);
     }
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`MarkLedger server listening on http://localhost:${PORT}`);
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    console.log(`MarkLedger server listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
 startServer().catch((err) => {

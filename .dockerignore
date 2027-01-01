@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-server
+build
+coverage
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+bun.lock
+security_spec.md

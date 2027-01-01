@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
-import { ArrowRight, CheckCircle2, Clock, LogOut, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, Eye, EyeOff, LogOut, ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
 import { RequestedRole, StaffUser } from '../types';
 import { updateOwnProfileRequest } from '../lib/firestoreApi';
+import {
+  formatAuthError,
+  formatLoginIdentifier,
+  registerWithUsernamePassword,
+  signInWithUsernamePassword,
+} from '../lib/usernameAuth';
 
 const HERO_IMG_PATH = '/src/assets/images/auth_hero_exam_desk_1798779395257.jpg';
 
@@ -25,6 +31,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
+
+  // Username & password auth state
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [regName, setRegName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [pwLoading, setPwLoading] = useState(false);
 
   // Pending access request state
   const [displayName, setDisplayName] = useState(staffUser?.displayName || '');
@@ -49,6 +63,27 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       }
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleUsernameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setPwLoading(true);
+    try {
+      if (authMode === 'signin') {
+        await signInWithUsernamePassword(username, password);
+      } else {
+        await registerWithUsernamePassword({
+          usernameOrEmail: username,
+          password,
+          displayName: regName,
+        });
+      }
+    } catch (err) {
+      setError(formatAuthError(err));
+    } finally {
+      setPwLoading(false);
     }
   };
 
@@ -109,8 +144,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <div>
               <h1 className="text-lg font-semibold text-slate-900">Role Approval Pending</h1>
               <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-                Signed in as <span className="font-medium text-slate-900">{staffUser.email}</span>.
-                An administrator must approve your staff role before you can access exam papers or
+                Signed in as{' '}
+                <span className="font-medium text-slate-900">
+                  {formatLoginIdentifier(staffUser.email)}
+                </span>
+                . An administrator must approve your staff role before you can access exam papers or
                 student scripts.
               </p>
             </div>
@@ -220,23 +258,123 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             justifications, review analytics, and export Excel reports.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <button
-              onClick={handleGoogleSignIn}
-              disabled={signingIn}
-              className="inline-flex items-center justify-center gap-3 px-6 py-3 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+          <div className="mt-7 max-w-md space-y-5">
+            <form
+              onSubmit={handleUsernameSubmit}
+              className="bg-[#F7F8FA] border border-slate-200 rounded-xl p-5 space-y-3.5"
             >
-              <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenStudentPortal}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-slate-800 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200/80 transition-colors cursor-pointer"
-            >
-              Student Result Lookup
-            </button>
-            {error && <p className="text-xs text-red-700 mt-1 w-full">{error}</p>}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900">
+                  {authMode === 'signin'
+                    ? 'Sign in with Username & Password'
+                    : 'Register Staff Account'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode((m) => (m === 'signin' ? 'register' : 'signin'));
+                    setError('');
+                  }}
+                  className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+                >
+                  {authMode === 'signin' ? 'Need an account?' : 'Back to Sign In'}
+                </button>
+              </div>
+
+              {authMode === 'register' && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="e.g. Dr. Anita Sharma"
+                    maxLength={120}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Username or Email
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="e.g. admin or prof.sharma"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={authMode === 'register' ? 'Minimum 6 characters' : 'Enter password'}
+                    className="w-full pl-3 pr-9 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {error && <p className="text-xs text-red-700 leading-relaxed">{error}</p>}
+
+              <button
+                type="submit"
+                disabled={pwLoading || signingIn}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <span>
+                  {pwLoading
+                    ? authMode === 'signin'
+                      ? 'Signing in...'
+                      : 'Creating account...'
+                    : authMode === 'signin'
+                    ? 'Sign In'
+                    : 'Request Staff Account'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={signingIn || pwLoading}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenStudentPortal}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200/80 transition-colors cursor-pointer"
+              >
+                Student Result Lookup
+              </button>
+            </div>
           </div>
 
           <div className="mt-12 pt-8 border-t border-slate-200 grid sm:grid-cols-3 gap-6">

@@ -33,6 +33,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAuthenticatedAccount() {
+      return isVerifiedUser() || (
+        isSignedIn() &&
+        'firebase' in request.auth.token &&
+        request.auth.token.firebase.sign_in_provider == 'password'
+      );
+    }
+
     function isBootstrappedAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'ashwinpatwa@gmail.com';
     }
@@ -46,24 +54,24 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (isVerifiedUser() && userDocExists() && getUserRole() == 'admin');
+      return isBootstrappedAdmin() || (isAuthenticatedAccount() && userDocExists() && getUserRole() == 'admin');
     }
 
     function isStaff() {
       return isBootstrappedAdmin() || (
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         userDocExists() &&
         getUserRole() in ['admin', 'exam_team', 'faculty']
       );
     }
 
     function isFaculty() {
-      return isVerifiedUser() && userDocExists() && getUserRole() == 'faculty';
+      return isAuthenticatedAccount() && userDocExists() && getUserRole() == 'faculty';
     }
 
     function isFacultyOrAdmin() {
       return isBootstrappedAdmin() || (
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         userDocExists() &&
         getUserRole() in ['admin', 'faculty']
       );
@@ -71,7 +79,7 @@ service cloud.firestore {
 
     function isExamTeamOrAdmin() {
       return isBootstrappedAdmin() || (
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         userDocExists() &&
         getUserRole() in ['admin', 'exam_team']
       );
@@ -366,11 +374,11 @@ service cloud.firestore {
 
     // --- /users/{userId} (PII Isolated: owner or admin only) ---
     match /users/{userId} {
-      allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+      allow get: if isValidId(userId) && isAuthenticatedAccount() && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
 
       allow create: if isValidId(userId) &&
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         request.auth.uid == userId &&
         isValidUser(incoming()) &&
         incoming().uid == request.auth.uid &&
@@ -383,7 +391,7 @@ service cloud.firestore {
         );
 
       allow update: if isValidId(userId) &&
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         isValidUser(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().email == existing().email &&
