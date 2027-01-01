@@ -1,9 +1,12 @@
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getAuth,
+  linkWithCredential,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
   updateProfile,
 } from 'firebase/auth';
 import { doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore';
@@ -74,7 +77,55 @@ export function formatAuthError(err: unknown): string {
   if (code === 'auth/invalid-email') {
     return 'Enter a valid username (3–40 chars) or email address.';
   }
+  if (code === 'auth/requires-recent-login') {
+    return 'For security, please sign out, sign back in with Google, and try setting your password again.';
+  }
+  if (code === 'auth/credential-already-in-use') {
+    return 'This email already has a different password credential linked.';
+  }
   return msg || 'Authentication failed. Please try again.';
+}
+
+export function hasPasswordProviderLinked(): boolean {
+  const user = primaryAuth.currentUser;
+  if (!user) return false;
+  return user.providerData.some((p) => p.providerId === 'password');
+}
+
+/**
+ * Links an Email/Password credential to the currently signed-in account
+ * (e.g. a Google Sign-In user) or updates its password if already linked.
+ * Preserves the exact same UID, role, and exams.
+ */
+export async function linkOrUpdateOwnPassword(newPassword: string): Promise<'linked' | 'updated'> {
+  const user = primaryAuth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Sign in first before setting a password.');
+  }
+  if (newPassword.length < 6) {
+    throw new Error('Password must be at least 6 characters long.');
+  }
+
+  if (hasPasswordProviderLinked()) {
+    await updatePassword(user, newPassword);
+    return 'updated';
+  }
+
+  try {
+    const cred = EmailAuthProvider.credential(user.email, newPassword);
+    await linkWithCredential(user, cred);
+    return 'linked';
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'auth/provider-already-linked') {
+      await updatePassword(user, newPassword);
+      return 'updated';
+    }
+    throw err;
+  }
 }
 
 export async function signInWithUsernamePassword(

@@ -176,18 +176,22 @@ function formatApiError(err) {
   if (raw.includes("API_KEY_INVALID") || raw.includes("403") || raw.includes("PERMISSION_DENIED")) {
     return {
       status: 403,
-      message: "API key permission error. Please verify your Gemini API key in Settings > Secrets."
+      message: "Evaluation service authentication error. Please contact your administrator."
     };
   }
   if (raw.includes("RESOURCE_EXHAUSTED") || raw.includes("429")) {
     return {
       status: 429,
-      message: "API rate limit or quota reached. Please wait briefly or retry this batch item."
+      message: "Evaluation service rate limit reached. Please wait briefly and retry."
     };
   }
+  console.error("Evaluation engine error:", raw);
+  const hasInternalProviderTerms = /gemini|ai[-_ ]?studio|helium|generativelanguage|api[_ ]?key|google/i.test(
+    raw
+  );
   return {
     status: 500,
-    message: raw.slice(0, 320) || "Failed to process document with the evaluation engine."
+    message: hasInternalProviderTerms ? "Failed to process document with the evaluation engine. Please try again." : raw.slice(0, 320) || "Failed to process document with the evaluation engine."
   };
 }
 function safeJsonParse(raw, fallback) {
@@ -208,17 +212,15 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: "50mb" }));
   app.get("/api/health", (_req, res) => {
-    res.json({
-      ok: true,
-      model: MODEL_NAME,
-      apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY)
-    });
+    res.json({ ok: true });
   });
   app.post("/api/parse-exam-docs", async (req, res) => {
     try {
       const { questionPaper, answerKey, questionPaperText, answerKeyText, examTitle, courseCode } = req.body;
       if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server Gemini API key is not configured." });
+        return res.status(500).json({
+          error: "Evaluation service is temporarily unavailable. Contact your administrator."
+        });
       }
       const hasQpDoc = Boolean(questionPaper && isValidDoc(questionPaper));
       const hasAkDoc = Boolean(answerKey && isValidDoc(answerKey));
@@ -382,7 +384,9 @@ CRITICAL EXAM STRUCTURE RULES:
     try {
       const { scriptFile, questions, examMeta, studentHint } = req.body;
       if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server Gemini API key is not configured." });
+        return res.status(500).json({
+          error: "Evaluation service is temporarily unavailable. Contact your administrator."
+        });
       }
       if (!scriptFile || !isValidDoc(scriptFile)) {
         return res.status(400).json({
@@ -763,7 +767,9 @@ Instructions:
     try {
       const { scriptFile, questions, existingAssessments } = req.body;
       if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server Gemini API key is not configured." });
+        return res.status(500).json({
+          error: "Evaluation service is temporarily unavailable. Contact your administrator."
+        });
       }
       if (!scriptFile || !isValidDoc(scriptFile)) {
         return res.status(400).json({

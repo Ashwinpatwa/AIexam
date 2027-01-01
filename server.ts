@@ -291,18 +291,24 @@ function formatApiError(err: unknown): { status: number; message: string } {
   if (raw.includes("API_KEY_INVALID") || raw.includes("403") || raw.includes("PERMISSION_DENIED")) {
     return {
       status: 403,
-      message: "API key permission error. Please verify your Gemini API key in Settings > Secrets.",
+      message: "Evaluation service authentication error. Please contact your administrator.",
     };
   }
   if (raw.includes("RESOURCE_EXHAUSTED") || raw.includes("429")) {
     return {
       status: 429,
-      message: "API rate limit or quota reached. Please wait briefly or retry this batch item.",
+      message: "Evaluation service rate limit reached. Please wait briefly and retry.",
     };
   }
+  console.error("Evaluation engine error:", raw);
+  const hasInternalProviderTerms = /gemini|ai[-_ ]?studio|helium|generativelanguage|api[_ ]?key|google/i.test(
+    raw
+  );
   return {
     status: 500,
-    message: raw.slice(0, 320) || "Failed to process document with the evaluation engine.",
+    message: hasInternalProviderTerms
+      ? "Failed to process document with the evaluation engine. Please try again."
+      : raw.slice(0, 320) || "Failed to process document with the evaluation engine.",
   };
 }
 
@@ -326,11 +332,7 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
 
   app.get("/api/health", (_req, res) => {
-    res.json({
-      ok: true,
-      model: MODEL_NAME,
-      apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY),
-    });
+    res.json({ ok: true });
   });
 
   // 1. Parse Question Paper &/or Faculty Answer Key into structured rubric JSON
@@ -347,7 +349,9 @@ async function startServer() {
         };
 
       if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server Gemini API key is not configured." });
+        return res.status(500).json({
+          error: "Evaluation service is temporarily unavailable. Contact your administrator.",
+        });
       }
 
       const hasQpDoc = Boolean(questionPaper && isValidDoc(questionPaper));
@@ -558,7 +562,9 @@ CRITICAL EXAM STRUCTURE RULES:
       };
 
       if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server Gemini API key is not configured." });
+        return res.status(500).json({
+          error: "Evaluation service is temporarily unavailable. Contact your administrator.",
+        });
       }
 
       if (!scriptFile || !isValidDoc(scriptFile)) {
@@ -1035,7 +1041,9 @@ Instructions:
       };
 
       if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server Gemini API key is not configured." });
+        return res.status(500).json({
+          error: "Evaluation service is temporarily unavailable. Contact your administrator.",
+        });
       }
       if (!scriptFile || !isValidDoc(scriptFile)) {
         return res.status(400).json({
