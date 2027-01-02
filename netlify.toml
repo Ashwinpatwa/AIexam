@@ -1,0 +1,17 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# If your Express backend (server.ts) is deployed on Fly.io, uncomment the block below
+# and replace YOUR_FLY_APP with your Fly.io app name so /api/* calls proxy cleanly:
+#
+# [[redirects]]
+#   from = "/api/*"
+#   to = "https://YOUR_FLY_APP.fly.dev/api/:splat"
+#   status = 200
+#   force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

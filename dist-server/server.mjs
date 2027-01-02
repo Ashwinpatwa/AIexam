@@ -211,6 +211,32 @@ function safeJsonParse(raw, fallback) {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "50mb" }));
+  const allowedOrigins = /* @__PURE__ */ new Set(["https://aiexami.netlify.app"]);
+  if (process.env.APP_URL) {
+    try {
+      allowedOrigins.add(new URL(process.env.APP_URL).origin);
+    } catch {
+    }
+  }
+  if (process.env.ALLOWED_ORIGINS) {
+    for (const raw of process.env.ALLOWED_ORIGINS.split(",")) {
+      const origin = raw.trim().replace(/\/+$/, "");
+      if (origin) allowedOrigins.add(origin);
+    }
+  }
+  app.use("/api", (req, res, next) => {
+    const reqOrigin = req.headers.origin;
+    if (reqOrigin && allowedOrigins.has(reqOrigin)) {
+      res.setHeader("Access-Control-Allow-Origin", reqOrigin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+    }
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(204);
+    }
+    next();
+  });
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });

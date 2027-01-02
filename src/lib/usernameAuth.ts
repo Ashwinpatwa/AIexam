@@ -9,7 +9,7 @@ import {
   updatePassword,
   updateProfile,
 } from 'firebase/auth';
-import { doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, initializeFirestore, serverTimestamp, setDoc } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth as primaryAuth } from '../firebase';
 import { StaffUser, UserRole } from '../types';
@@ -177,7 +177,11 @@ export async function createStaffUsernameAccount(params: {
   const secondaryName = `staff_provision_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const secondaryApp = initializeApp(firebaseConfig, secondaryName);
   const secondaryAuth = getAuth(secondaryApp);
-  const secondaryDb = getFirestore(secondaryApp, firebaseConfig.firestoreDatabaseId);
+  const secondaryDb = initializeFirestore(
+    secondaryApp,
+    { experimentalAutoDetectLongPolling: true },
+    firebaseConfig.firestoreDatabaseId
+  );
 
   let createdUid = '';
   try {

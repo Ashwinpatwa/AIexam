@@ -55,6 +55,7 @@ function MarkLedgerApp() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [staffUser, setStaffUser] = useState<StaffUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string>('');
   const [staffDirectory, setStaffDirectory] = useState<StaffUser[]>([]);
 
   const [blindMode, setBlindMode] = useState<boolean>(() => {
@@ -90,17 +91,11 @@ function MarkLedgerApp() {
 
   const manualCheckCount = scripts.filter(scriptNeedsFacultyManualCheck).length;
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      setFirebaseUser(fbUser);
-      if (!fbUser) {
-        setStaffUser(null);
-        setExams([]);
-        setSelectedExam(null);
-        setStaffDirectory([]);
-        setAuthLoading(false);
-        return;
-      }
+  const loadUserProfile = useCallback(async (fbUser: FirebaseUser) => {
+    setProfileError('');
+    setAuthLoading(true);
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const profile = await fetchOrCreateStaffUser({
           uid: fbUser.uid,
@@ -110,19 +105,53 @@ function MarkLedgerApp() {
           emailVerified: fbUser.emailVerified,
         });
         setStaffUser(profile);
+        setProfileError('');
         if (profile.role === 'admin') {
           listAllStaffUsers()
             .then(setStaffDirectory)
             .catch(() => {});
         }
-      } catch (err) {
-        console.error('Failed loading profile:', err);
-      } finally {
         setAuthLoading(false);
+        return;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isOffline =
+          msg.includes('client is offline') ||
+          msg.includes('unavailable') ||
+          msg.includes('Could not reach Cloud Firestore');
+        if (isOffline && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        break;
       }
+    }
+    const raw = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    setProfileError(
+      raw.includes('client is offline') || raw.includes('unavailable')
+        ? 'Could not reach the database right now. Check your internet connection or VPN/firewall and retry.'
+        : 'Unable to load your staff profile right now. Please try again.'
+    );
+    setAuthLoading(false);
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setFirebaseUser(fbUser);
+      if (!fbUser) {
+        setStaffUser(null);
+        setProfileError('');
+        setExams([]);
+        setSelectedExam(null);
+        setStaffDirectory([]);
+        setAuthLoading(false);
+        return;
+      }
+      void loadUserProfile(fbUser);
     });
     return unsub;
-  }, []);
+  }, [loadUserProfile]);
 
   const loadExams = useCallback(async () => {
     if (!staffUser || staffUser.role === 'pending') return;
@@ -338,6 +367,38 @@ function MarkLedgerApp() {
           setShowStudentPortal(false);
         }}
       />
+    );
+  }
+
+  if (firebaseUser && !staffUser && !authLoading && profileError) {
+    return (
+      <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 space-y-5">
+          <div>
+            <span className="font-display text-xl font-bold tracking-tight text-slate-900">
+              MarkLedger
+            </span>
+            <h1 className="text-lg font-semibold text-slate-900 mt-4">Connection Interrupted</h1>
+            <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">{profileError}</p>
+          </div>
+          <div className="flex items-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => void loadUserProfile(firebaseUser)}
+              className="px-4 py-2 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer"
+            >
+              Retry Connection
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOut(auth)}
+              className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200/80 cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 
